@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PredictIA — Analyse du Comportement Client</title>
+<style>
+  :root {
+    --page:           #f9f9f7;
+    --surface-1:      #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-1:       #2a78d6;
+    --series-2:       #1baf7a;
+    --series-5:       #4a3aa7;
+    --status-good:    #0ca30c;
+    --status-warning: #fab219;
+    --status-serious: #ec835a;
+    --status-critical:#d03b3b;
+    --delta-good:     #006300;
+    --wash-1:         rgba(42,120,214,0.10);
+    --track:          #cde2fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page:           #0d0d0d;
+      --surface-1:      #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --series-2:       #199e70;
+      --series-5:       #9085e9;
+      --delta-good:     #0ca30c;
+      --wash-1:         rgba(57,135,229,0.12);
+      --track:          #184f95;
+    }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+    min-height: 100vh;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    height: 64px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+  .logo-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--series-1);
+    display: grid; place-items: center;
+    color: #fff; font-size: 15px; font-weight: 800;
+  }
+  nav { display: flex; gap: 4px; height: 100%; }
+  nav button {
+    background: none; border: none; cursor: pointer;
+    font: inherit; font-size: 14px; color: var(--text-secondary);
+    padding: 0 16px; height: 100%;
+    border-bottom: 2px solid transparent;
+  }
+  nav button:hover { color: var(--text-primary); }
+  nav button.active { color: var(--text-primary); font-weight: 600; border-bottom-color: var(--series-1); }
+  .live-badge {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text-secondary);
+  }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-good); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 32px 64px; }
+  section.view { display: none; }
+  section.view.active { display: block; animation: fadein .25s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: var(--text-secondary); font-size: 14px; margin-bottom: 24px; }
+
+  /* ---------- Cards & tiles ---------- */
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .card h2 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  .card .card-sub { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .tile-label { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+  .tile-value { font-size: 30px; font-weight: 600; line-height: 1.1; }
+  .tile-delta { font-size: 13px; margin-top: 6px; color: var(--text-secondary); }
+  .tile-delta .up { color: var(--delta-good); font-weight: 600; }
+  .tile-delta .down { color: var(--status-critical); font-weight: 600; }
+
+  .grid-2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; margin-bottom: 24px; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* ---------- Charts ---------- */
+  .chart-wrap { position: relative; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; }
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    white-space: nowrap; z-index: 10;
+  }
+  .tooltip .tt-title { color: var(--text-muted); margin-bottom: 2px; }
+  .tooltip .tt-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* ---------- Tables ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--grid); }
+  td { padding: 12px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--wash-1); }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  th.num { text-align: right; }
+
+  /* ---------- Meters, badges, chips ---------- */
+  .meter { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; width: 110px; display: inline-block; vertical-align: middle; }
+  .meter > div { height: 100%; border-radius: 4px; transition: width .6s ease; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+  }
+  .badge svg { flex: none; }
+  .b-critical { background: rgba(208,59,59,0.12); color: var(--status-critical); }
+  .b-serious  { background: rgba(236,131,90,0.14); color: var(--status-serious); }
+  .b-warning  { background: rgba(250,178,25,0.16); color: #8a6003; }
+  .b-good     { background: rgba(12,163,12,0.12); color: var(--status-good); }
+  @media (prefers-color-scheme: dark) { .b-warning { color: var(--status-warning); } }
+  .chip { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); margin-right: 4px; }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    border-radius: 8px; padding: 8px 14px; border: 1px solid var(--border);
+    background: var(--surface-1); color: var(--text-primary);
+    transition: transform .06s ease;
+  }
+  .btn:hover { border-color: var(--series-1); color: var(--series-1); }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  .btn-primary:hover { color: #fff; opacity: 0.9; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  /* ---------- Live feed (Module 1) ---------- */
+  .feed { display: flex; flex-direction: column; gap: 0; max-height: 430px; overflow-y: auto; }
+  .feed-item {
+    display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center;
+    padding: 12px 8px; border-bottom: 1px solid var(--grid);
+  }
+  .feed-item.new { animation: slidein .4s ease; }
+  @keyframes slidein { from { opacity: 0; transform: translateX(-12px); background: var(--wash-1); } to { opacity: 1; transform: none; } }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff;
+  }
+  .feed-name { font-weight: 600; font-size: 14px; }
+  .feed-detail { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .score-ring { position: relative; width: 52px; height: 52px; }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-ring .score-txt {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Reco cards (Module 3) ---------- */
+  .reco-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .reco-card { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--surface-1); }
+  .reco-icon { font-size: 26px; margin-bottom: 8px; }
+  .reco-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .reco-why { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.4; }
+  .reco-conf { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+
+  select {
+    font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--text-primary); color: var(--page);
+    padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500;
+    transition: transform .3s ease; z-index: 100;
+    display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* ---------- Analyse overlay ---------- */
+  .analyzing { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 13px; padding: 20px 0; }
+  .spinner {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid var(--grid); border-top-color: var(--series-1);
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+
+  /* ---------- Vue "Le projet" ---------- */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
+  @media (max-width: 900px) { .grid-3 { grid-template-columns: 1fr; } }
+  .proj-list { list-style: none; font-size: 13.5px; color: var(--text-secondary); line-height: 1.55; }
+  .proj-list li { padding: 5px 0 5px 22px; position: relative; }
+  .proj-list li::before { content: '—'; position: absolute; left: 4px; color: var(--series-1); font-weight: 700; }
+  .hero-stat { font-size: 44px; font-weight: 600; color: var(--text-primary); line-height: 1.1; }
+  .roadmap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 900px) { .roadmap { grid-template-columns: 1fr 1fr; } }
+  .phase { border: 1px solid var(--border); border-radius: 10px; padding: 16px; position: relative; }
+  .phase-dot {
+    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 14px; font-weight: 700; margin-bottom: 10px;
+    background: var(--grid); color: var(--text-secondary);
+  }
+  .phase.done { border-color: var(--status-good); }
+  .phase.done .phase-dot { background: var(--status-good); color: #fff; }
+  .phase-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .phase-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
+  .phase-now {
+    margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--status-good);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .offer-num {
+    width: 28px; height: 28px; border-radius: 50%; background: var(--series-1); color: #fff;
+    display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-bottom: 10px;
+  }
+
+  /* ---------- Parcours guidé (bouton flottant) ---------- */
+  #tour-next {
+    position: fixed; bottom: 24px; right: 24px; z-index: 90;
+    background: var(--series-1); color: #fff; border: none; cursor: pointer;
+    font: inherit; font-size: 14px; font-weight: 600;
+    padding: 13px 22px; border-radius: 26px;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.28);
+    transition: transform .08s ease;
+  }
+  #tour-next:hover { transform: translateY(-2px); }
+  #tour-next:active { transform: scale(0.97); }
+
+  /* ---------- Labo IA (modèle réel) ---------- */
+  .nav-real {
+    font-size: 9px; font-weight: 800; letter-spacing: 0.06em; vertical-align: 2px;
+    background: rgba(12,163,12,0.14); color: var(--status-good);
+    padding: 2px 6px; border-radius: 8px; margin-left: 4px;
+  }
+  .cm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .cm-cell { border-radius: 10px; padding: 14px; border: 1px solid var(--border); }
+  .cm-cell .cm-n { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cm-cell .cm-l { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; line-height: 1.35; }
+  .lab-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 20px; }
+  .lab-field label { font-size: 12px; color: var(--text-secondary); display: block; margin-bottom: 6px; font-weight: 600; }
+  .lab-field input[type=range] { width: 100%; accent-color: var(--series-1); }
+  .lab-field select { width: 100%; }
+  .lab-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); padding: 4px 0; cursor: pointer; }
+  .lab-check input { accent-color: var(--series-1); width: 15px; height: 15px; }
+  .gauge-value { font-size: 52px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .lab-locked { color: var(--text-muted); font-size: 13px; padding: 26px 0; text-align: center; }
+  .thr-row { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-secondary); margin-top: 14px; }
+  .thr-row input { flex: 1; accent-color: var(--series-1); }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-top: 10px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><div class="logo-mark">P</div>PredictIA</div>
+  <nav>
+    <button class="active" data-view="projet">C'est quoi ?</button>
+    <button data-view="overview">Vue d'ensemble</button>
+    <button data-view="intent">Intention d'achat</button>
+    <button data-view="churn">Prédiction du churn</button>
+    <button data-view="reco">Recommandations</button>
+    <button data-view="labo">Labo IA <span class="nav-real">RÉEL</span></button>
+  </nav>
+  <div class="live-badge"><div class="live-dot"></div>Analyse en temps réel</div>
+</header>
+
+<main>
+
+  <!-- ================= C'EST QUOI ? (accueil visiteurs) ================= -->
+  <section class="view active" id="view-projet">
+    <div style="max-width:780px; margin: 30px auto 36px; text-align:center;">
+      <div style="font-size:13px; font-weight:700; letter-spacing:0.1em; color:var(--series-1); margin-bottom:12px;">PREDICTIA</div>
+      <h1 style="font-size:34px; line-height:1.2; margin-bottom:16px;">L'intelligence artificielle qui comprend le comportement de vos clients</h1>
+      <p style="font-size:16px; color:var(--text-secondary); line-height:1.65;">
+        PredictIA observe ce que font vos clients — leurs visites, leurs achats, leurs silences —
+        et répond aux trois questions que toute entreprise se pose :
+      </p>
+    </div>
+
+    <div class="grid-3" style="max-width:1000px; margin-left:auto; margin-right:auto;">
+      <div class="card" style="text-align:center; padding:26px 20px;">
+        <div style="font-size:34px; margin-bottom:12px;">🎯</div>
+        <h2 style="font-size:16px; margin-bottom:8px;">Qui est sur le point d'acheter ?</h2>
+        <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.55;">Elle repère en direct les visiteurs prêts à passer commande, pour agir au bon moment.</p>
+      </div>
+      <div class="card" style="text-align:center; padding:26px 20px;">
+        <div style="font-size:34px; margin-bottom:12px;">🚪</div>
+        <h2 style="font-size:16px; margin-bottom:8px;">Qui risque de vous quitter ?</h2>
+        <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.55;">Elle détecte les signaux de départ avant qu'il ne soit trop tard, pour retenir vos clients.</p>
+      </div>
+      <div class="card" style="text-align:center; padding:26px 20px;">
+        <div style="font-size:34px; margin-bottom:12px;">🛒</div>
+        <h2 style="font-size:16px; margin-bottom:8px;">Que proposer à chacun ?</h2>
+        <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.55;">Elle recommande le bon produit à la bonne personne, et fait grandir le panier moyen.</p>
+      </div>
+    </div>
+
+    <div style="text-align:center; margin-top:12px;">
+      <button class="btn btn-primary" onclick="goTo('overview')" style="padding:14px 30px; font-size:15px;">Commencer la visite →</button>
+      <p style="font-size:12.5px; color:var(--text-muted); margin-top:16px; max-width:560px; margin-left:auto; margin-right:auto;">
+        Démonstration interactive : les écrans utilisent des données fictives,
+        sauf le <strong style="color:var(--text-secondary)">Labo IA</strong> où une vraie IA est entraînée
+        sous vos yeux sur 7 043 clients réels.
+      </p>
+    </div>
+
+  </section>
+
+  <!-- ================= VUE D'ENSEMBLE ================= -->
+  <section class="view" id="view-overview">
+    <h1>Vue d'ensemble</h1>
+    <p class="subtitle">Vision 360° du comportement de vos clients — mise à jour en continu par les 3 modules IA.</p>
+
+    <div class="tiles">
+      <div class="card">
+        <div class="tile-label">Visiteurs analysés aujourd'hui</div>
+        <div class="tile-value" id="kpi-visitors">12 847</div>
+        <div class="tile-delta"><span class="up">▲ +18,2 %</span> vs hier</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Intentions d'achat détectées</div>
+        <div class="tile-value" id="kpi-intents">1 396</div>
+        <div class="tile-delta"><span class="up">▲ +24,7 %</span> vs hier</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Clients à risque de churn</div>
+        <div class="tile-value">47</div>
+        <div class="tile-delta"><span class="down">▼ −9,6 %</span> vs semaine dernière</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Revenu additionnel (reco IA)</div>
+        <div class="tile-value">38 400 €</div>
+        <div class="tile-delta"><span class="up">▲ +31,4 %</span> ce mois-ci</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Intentions d'achat détectées — 30 derniers jours</h2>
+        <div class="card-sub">Nombre quotidien de visiteurs à forte probabilité d'achat identifiés par le Module 1</div>
+        <div class="chart-wrap" id="line-chart-wrap">
+          <svg id="line-chart" viewBox="0 0 640 260" role="img" aria-label="Courbe des intentions d'achat sur 30 jours"></svg>
+          <div class="tooltip" id="line-tooltip"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Risque de churn par segment</h2>
+        <div class="card-sub">Part de clients à risque détectée par le Module 2</div>
+        <div class="chart-wrap">
+          <svg id="bar-chart" viewBox="0 0 360 260" role="img" aria-label="Risque de churn par segment client"></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Synthèse IA du jour</h2>
+      <div class="card-sub">Générée automatiquement à partir des 3 modules</div>
+      <p style="font-size:14px; line-height:1.7; color:var(--text-secondary);">
+        📈 L'activité d'achat est en hausse de <strong style="color:var(--text-primary)">24,7 %</strong> — portée principalement par la catégorie <strong style="color:var(--text-primary)">Électronique</strong>.
+        ⚠️ <strong style="color:var(--text-primary)">3 clients Grands Comptes</strong> présentent des signaux de désengagement critiques : une action de rétention est recommandée sous 48 h.
+        💡 Les recommandations croisées sur le segment <strong style="color:var(--text-primary)">Premium</strong> affichent un taux de conversion de <strong style="color:var(--text-primary)">12,3 %</strong>, soit 3× la moyenne du secteur.
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= MODULE 1 : INTENTION D'ACHAT ================= -->
+  <section class="view" id="view-intent">
+    <div class="section-head">
+      <div>
+        <h1>Module 1 — Intention d'achat</h1>
+        <p class="subtitle" style="margin-bottom:0">Scoring en temps réel basé sur la navigation : clics, temps passé, interactions produit.</p>
+      </div>
+      <button class="btn btn-primary" id="btn-surge">⚡ Simuler un pic d'activité</button>
+    </div>
+
+    <div class="tiles">
+      <div class="card">
+        <div class="tile-label">Sessions actives</div>
+        <div class="tile-value" id="kpi-sessions">312</div>
+        <div class="tile-delta">en ce moment</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Score d'intention moyen</div>
+        <div class="tile-value" id="kpi-avg-score">54</div>
+        <div class="tile-delta">sur 100</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Achats prédits (1 h)</div>
+        <div class="tile-value" id="kpi-predicted">28</div>
+        <div class="tile-delta"><span class="up">▲ précision 91,2 %</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Flux temps réel — visiteurs scorés par l'IA</h2>
+      <div class="card-sub">Chaque visiteur reçoit un score de probabilité d'achat, recalculé à chaque interaction</div>
+      <div class="feed" id="feed"></div>
+    </div>
+  </section>
+
+  <!-- ================= MODULE 2 : CHURN ================= -->
+  <section class="view" id="view-churn">
+    <div class="section-head">
+      <div>
+        <h1>Module 2 — Prédiction du churn</h1>
+        <p class="subtitle" style="margin-bottom:0">Détection des signaux avant-coureurs de désengagement, pour agir avant qu'il ne soit trop tard. <span class="chip">Interface de démonstration</span></p>
+      </div>
+      <button class="btn" onclick="goTo('labo')">🔬 Voir le modèle réel dans le Labo IA →</button>
+    </div>
+
+    <div class="tiles">
+      <div class="card">
+        <div class="tile-label">Clients surveillés</div>
+        <div class="tile-value">2 431</div>
+        <div class="tile-delta">portefeuille actif</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Risque critique</div>
+        <div class="tile-value" style="color:var(--status-critical)">7</div>
+        <div class="tile-delta">action sous 48 h recommandée</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Revenu annuel exposé</div>
+        <div class="tile-value">214 000 €</div>
+        <div class="tile-delta">si aucune action</div>
+      </div>
+      <div class="card">
+        <div class="tile-label">Clients sauvés (90 j)</div>
+        <div class="tile-value" style="color:var(--delta-good)">31</div>
+        <div class="tile-delta"><span class="up">▲ 89 000 € préservés</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Clients à risque — priorisés par l'IA</h2>
+      <div class="card-sub">Score de churn calculé sur 42 signaux comportementaux (fréquence de connexion, tickets support, usage produit…)</div>
+      <div style="overflow-x:auto;">
+        <table id="churn-table">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Risque de churn</th>
+              <th>Signaux détectés</th>
+              <th class="num">Valeur annuelle</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MODULE 3 : RECOMMANDATIONS ================= -->
+  <section class="view" id="view-reco">
+    <h1>Module 3 — Recommandations prédictives</h1>
+    <p class="subtitle">Cross-selling et up-selling basés sur l'historique d'achat et le comportement de clients similaires.</p>
+
+    <div class="card" style="margin-bottom:20px;">
+      <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+        <label for="client-select" style="font-size:14px; font-weight:600;">Client analysé :</label>
+        <select id="client-select"></select>
+        <span style="font-size:13px; color:var(--text-muted);" id="client-meta"></span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Suggestions générées par l'IA</h2>
+        <div class="card-sub">Classées par probabilité de conversion</div>
+        <div id="reco-loading" class="analyzing" style="display:none;"><div class="spinner"></div>Analyse du profil en cours…</div>
+        <div class="reco-grid" id="reco-grid"></div>
+      </div>
+      <div class="card">
+        <h2>Impact estimé</h2>
+        <div class="card-sub">Si les 3 premières suggestions sont proposées</div>
+        <div style="padding:8px 0 20px;">
+          <div class="tile-label">Panier moyen actuel</div>
+          <div class="tile-value" id="impact-current" style="font-size:24px;">142 €</div>
+        </div>
+        <div style="padding-bottom:20px;">
+          <div class="tile-label">Panier moyen projeté</div>
+          <div class="tile-value" id="impact-projected" style="font-size:24px; color:var(--delta-good);">198 €</div>
+          <div class="tile-delta"><span class="up" id="impact-delta">▲ +39 %</span> par l'IA</div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;" id="btn-campaign">📧 Envoyer la campagne personnalisée</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LABO IA : MODÈLE RÉEL (non simulé) ================= -->
+  <section class="view" id="view-labo">
+    <div class="section-head">
+      <div>
+        <h1>Labo IA — Prédiction du churn <span class="badge b-good" style="vertical-align:4px;">● MODÈLE RÉEL</span></h1>
+        <p class="subtitle" style="margin-bottom:0">
+          Contrairement aux écrans de démonstration, <strong>rien n'est simulé ici</strong> : une régression logistique est entraînée
+          en direct dans votre navigateur sur le dataset public <strong>IBM Telco Customer Churn</strong> —
+          <span id="lab-ds-info">7 043 clients réels, 26,5 % de churn</span>.
+        </p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>1. Entraînement du modèle — en direct</h2>
+        <div class="card-sub">Descente de gradient sur 80 % des données (le reste sert de jeu de test jamais vu par le modèle)</div>
+        <button class="btn btn-primary" id="btn-train" style="margin-bottom:14px;">▶ Entraîner le modèle maintenant</button>
+        <span id="train-status" style="font-size:13px; color:var(--text-secondary); margin-left:10px;"></span>
+        <div class="chart-wrap">
+          <svg id="loss-chart" viewBox="0 0 620 190" role="img" aria-label="Courbe d'apprentissage : erreur du modèle par itération"></svg>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted); margin-top:6px;">Erreur du modèle (log-loss) au fil des itérations — elle diminue : le modèle apprend.</div>
+      </div>
+
+      <div class="card">
+        <h2>2. Performances mesurées</h2>
+        <div class="card-sub">Calculées sur les 1 409 clients du jeu de test</div>
+        <div id="metrics-locked" class="lab-locked">🔒 Entraînez le modèle pour révéler ses performances réelles.</div>
+        <div id="metrics-panel" style="display:none;">
+          <div class="tiles" style="grid-template-columns:1fr 1fr; margin-bottom:12px;">
+            <div>
+              <div class="tile-label">Exactitude</div>
+              <div class="tile-value" id="m-acc" style="font-size:26px;">—</div>
+            </div>
+            <div>
+              <div class="tile-label">AUC (pouvoir discriminant)</div>
+              <div class="tile-value" id="m-auc" style="font-size:26px;">—</div>
+            </div>
+            <div>
+              <div class="tile-label">Churns détectés (rappel)</div>
+              <div class="tile-value" id="m-rec" style="font-size:26px;">—</div>
+            </div>
+            <div>
+              <div class="tile-label">Faux positifs</div>
+              <div class="tile-value" id="m-fpr" style="font-size:26px;">—</div>
+              <div class="tile-delta" id="m-fpr-cdc"></div>
+            </div>
+          </div>
+          <div class="cm-grid" id="cm-grid"></div>
+          <div class="thr-row">
+            <span style="white-space:nowrap;">Sensibilité du modèle</span>
+            <input type="range" id="thr" min="0.2" max="0.8" step="0.05" value="0.5">
+            <strong id="thr-val" style="font-variant-numeric:tabular-nums;">0,50</strong>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">Déplacez le curseur : détecter plus de churns augmente les faux positifs — c'est l'arbitrage que PredictIA laisse au métier.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>3. Ce que le modèle a appris</h2>
+        <div class="card-sub">Poids réels des facteurs — <span style="color:var(--status-critical)">rouge : augmente le risque de départ</span>, <span style="color:var(--series-1)">bleu : le réduit</span></div>
+        <div id="coef-locked" class="lab-locked">🔒 Les facteurs apparaîtront après l'entraînement.</div>
+        <div class="chart-wrap"><svg id="coef-chart" viewBox="0 0 620 300" style="display:none;" role="img" aria-label="Poids des facteurs du modèle"></svg></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Scorer un client en direct</h2>
+        <div class="card-sub">Le profil est évalué par le modèle que vous venez d'entraîner — pas par un chiffre écrit à l'avance</div>
+        <div id="scorer-locked" class="lab-locked">🔒 Entraînez d'abord le modèle.</div>
+        <div id="scorer-panel" style="display:none;">
+          <div style="display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
+            <button class="btn btn-sm" id="preset-risky">Profil : nouveau client fibre</button>
+            <button class="btn btn-sm" id="preset-loyal">Profil : client fidèle 2 ans</button>
+          </div>
+          <div class="lab-form" style="margin-bottom:18px;">
+            <div class="lab-field">
+              <label>Ancienneté : <span id="v-tenure">8</span> mois</label>
+              <input type="range" id="f-tenure" min="0" max="72" value="8">
+            </div>
+            <div class="lab-field">
+              <label>Facture mensuelle : <span id="v-monthly">85</span> €</label>
+              <input type="range" id="f-monthly" min="20" max="120" value="85">
+            </div>
+            <div class="lab-field">
+              <label>Contrat</label>
+              <select id="f-contract">
+                <option value="0" selected>Mensuel (sans engagement)</option>
+                <option value="1">Engagement 1 an</option>
+                <option value="2">Engagement 2 ans</option>
+              </select>
+            </div>
+            <div class="lab-field">
+              <label>Internet</label>
+              <select id="f-internet">
+                <option value="0">DSL</option>
+                <option value="1" selected>Fibre optique</option>
+                <option value="2">Pas d'internet</option>
+              </select>
+            </div>
+            <div class="lab-field">
+              <label>Paiement</label>
+              <select id="f-pay">
+                <option value="0" selected>Chèque électronique</option>
+                <option value="1">Chèque postal</option>
+                <option value="2">Virement automatique</option>
+                <option value="3">CB automatique</option>
+              </select>
+            </div>
+            <div class="lab-field">
+              <label>Options souscrites</label>
+              <label class="lab-check"><input type="checkbox" id="f-sec"> Sécurité en ligne</label>
+              <label class="lab-check"><input type="checkbox" id="f-sup"> Support technique</label>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:22px; flex-wrap:wrap; border-top:1px solid var(--grid); padding-top:16px;">
+            <div>
+              <div class="tile-label">Probabilité de churn</div>
+              <div class="gauge-value" id="score-val" style="color:var(--status-critical)">—</div>
+            </div>
+            <div style="flex:1; min-width:180px;">
+              <span class="meter" style="width:100%; height:10px;"><div id="score-bar" style="width:0%;"></div></span>
+              <div style="margin-top:10px;" id="score-badge"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<button id="tour-next"></button>
+
+<div id="toast"><span>✓</span><span id="toast-msg"></span></div>
+
+<script src="churn-data.js"></script>
+
+<script>
+/* =====================================================
+   PredictIA — Démo. Toutes les données sont simulées.
+   ===================================================== */
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtEUR = (n) => n.toLocaleString('fr-FR') + ' €';
+
+/* ---------- Navigation + parcours guidé ---------- */
+const TOUR_ORDER = ['projet', 'overview', 'intent', 'churn', 'reco', 'labo'];
+const TOUR_LABELS = {
+  projet: 'Commencer la visite →',
+  overview: 'Suite : qui va acheter ? →',
+  intent: 'Suite : qui risque de partir ? →',
+  churn: 'Suite : que leur proposer ? →',
+  reco: 'Pour finir : la vraie IA ⚡ →',
+  labo: '↺ Revenir au début',
+};
+let tourView = 'projet';
+function updateTour(view) {
+  if (!TOUR_LABELS[view]) return;
+  tourView = view;
+  $('#tour-next').textContent = TOUR_LABELS[view];
+}
+function goTo(view) {
+  const btn = document.querySelector(`nav button[data-view="${view}"]`);
+  if (!btn) return;
+  $$('nav button').forEach(b => b.classList.remove('active'));
+  $$('.view').forEach(v => v.classList.remove('active'));
+  btn.classList.add('active');
+  $('#view-' + view).classList.add('active');
+  window.scrollTo(0, 0);
+  updateTour(view);
+}
+$$('nav button').forEach(btn => btn.addEventListener('click', () => goTo(btn.dataset.view)));
+$('#tour-next').addEventListener('click', () => {
+  const i = TOUR_ORDER.indexOf(tourView);
+  goTo(TOUR_ORDER[(i + 1) % TOUR_ORDER.length]);
+});
+updateTour('projet');
+if (location.hash) goTo(location.hash.slice(1));
+/* index.html?train#labo : lance l'entraînement automatiquement à l'ouverture */
+if (/[?&]train/.test(location.search)) window.addEventListener('load', () => $('#btn-train').click());
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(msg) {
+  $('#toast-msg').textContent = msg;
+  $('#toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3200);
+}
+
+/* =====================================================
+   VUE D'ENSEMBLE — graphiques SVG
+   ===================================================== */
+
+/* Courbe 30 jours (série unique : pas de légende, le titre la nomme) */
+const lineData = (() => {
+  const out = []; let v = 620;
+  for (let i = 29; i >= 0; i--) {
+    v += (Math.sin(i / 3.1) * 55) + (Math.random() * 90 - 30) + 14;
+    const d = new Date(Date.now() - i * 864e5);
+    out.push({ label: d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), value: Math.round(Math.max(380, v)) });
+  }
+  return out;
+})();
+
+function drawLineChart() {
+  const svg = $('#line-chart');
+  const W = 640, H = 260, P = { t: 16, r: 16, b: 28, l: 48 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b;
+  const max = Math.ceil(Math.max(...lineData.map(d => d.value)) / 500) * 500;
+  const x = i => P.l + (i / (lineData.length - 1)) * iw;
+  const y = v => P.t + ih - (v / max) * ih;
+
+  let g = '';
+  for (let val = 0; val <= max; val += 500) {
+    const yy = y(val);
+    g += `<line x1="${P.l}" y1="${yy}" x2="${W - P.r}" y2="${yy}" stroke="var(--grid)" stroke-width="1"/>`;
+    g += `<text x="${P.l - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--text-muted)" style="font-variant-numeric:tabular-nums">${val.toLocaleString('fr-FR')}</text>`;
+  }
+  [0, 9, 19, 29].forEach(i => {
+    g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-muted)">${lineData[i].label}</text>`;
+  });
+
+  const pts = lineData.map((d, i) => `${x(i)},${y(d.value)}`).join(' ');
+  const area = `M${x(0)},${y(lineData[0].value)} ` + lineData.map((d, i) => `L${x(i)},${y(d.value)}`).join(' ') + ` L${x(29)},${P.t + ih} L${x(0)},${P.t + ih} Z`;
+
+  const last = lineData[lineData.length - 1];
+  g += `<path d="${area}" fill="var(--wash-1)"/>`;
+  g += `<polyline points="${pts}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  g += `<line x1="${P.l}" y1="${P.t + ih}" x2="${W - P.r}" y2="${P.t + ih}" stroke="var(--baseline)" stroke-width="1"/>`;
+  g += `<circle cx="${x(29)}" cy="${y(last.value)}" r="5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`;
+  g += `<text x="${x(29) - 8}" y="${y(last.value) - 10}" text-anchor="end" font-size="12" font-weight="600" fill="var(--text-primary)" style="font-variant-numeric:tabular-nums">${last.value.toLocaleString('fr-FR')}</text>`;
+  g += `<line id="crosshair" x1="0" y1="${P.t}" x2="0" y2="${P.t + ih}" stroke="var(--baseline)" stroke-width="1" style="display:none"/>`;
+  g += `<circle id="hover-dot" r="5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" style="display:none"/>`;
+  svg.innerHTML = g;
+
+  /* Crosshair + tooltip */
+  const wrap = $('#line-chart-wrap'), tt = $('#line-tooltip');
+  wrap.addEventListener('mousemove', (e) => {
+    const r = svg.getBoundingClientRect();
+    const mx = (e.clientX - r.left) * (W / r.width);
+    const i = Math.max(0, Math.min(29, Math.round(((mx - P.l) / iw) * 29)));
+    const d = lineData[i];
+    const ch = svg.querySelector('#crosshair'), hd = svg.querySelector('#hover-dot');
+    ch.style.display = 'block'; ch.setAttribute('x1', x(i)); ch.setAttribute('x2', x(i));
+    hd.style.display = 'block'; hd.setAttribute('cx', x(i)); hd.setAttribute('cy', y(d.value));
+    tt.style.display = 'block';
+    tt.innerHTML = `<div class="tt-title">${d.label}</div><div class="tt-value">${d.value.toLocaleString('fr-FR')} intentions</div>`;
+    const px = (x(i) / W) * r.width;
+    tt.style.left = Math.min(px + 14, r.width - 130) + 'px';
+    tt.style.top = ((y(d.value) / H) * r.height - 20) + 'px';
+  });
+  wrap.addEventListener('mouseleave', () => {
+    tt.style.display = 'none';
+    svg.querySelector('#crosshair').style.display = 'none';
+    svg.querySelector('#hover-dot').style.display = 'none';
+  });
+}
+drawLineChart();
+
+/* Barres horizontales — churn par segment (magnitude, un seul hue séquentiel) */
+function drawBarChart() {
+  const data = [
+    { label: 'Grands Comptes', value: 8.4 },
+    { label: 'PME', value: 5.1 },
+    { label: 'Premium', value: 3.2 },
+    { label: 'Standard', value: 2.1 },
+  ];
+  const svg = $('#bar-chart');
+  const W = 360, H = 260, P = { t: 16, r: 56, b: 12, l: 118 };
+  const iw = W - P.l - P.r;
+  const max = 10;
+  const bh = 20, gap = (H - P.t - P.b - data.length * bh) / (data.length - 1) - 10;
+  let g = '';
+  data.forEach((d, i) => {
+    const yy = P.t + 14 + i * (bh + gap + 10);
+    const w = (d.value / max) * iw;
+    g += `<text x="${P.l - 10}" y="${yy + bh / 2 + 4}" text-anchor="end" font-size="12" fill="var(--text-secondary)">${d.label}</text>`;
+    g += `<path d="M${P.l},${yy} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v${bh - 8} a4,4 0 0 1 -4,4 h-${Math.max(w - 4, 0)} Z" fill="var(--series-1)"/>`;
+    g += `<text x="${P.l + w + 8}" y="${yy + bh / 2 + 4}" font-size="12" font-weight="600" fill="var(--text-primary)" style="font-variant-numeric:tabular-nums">${d.value.toLocaleString('fr-FR')} %</text>`;
+  });
+  g += `<line x1="${P.l}" y1="${P.t}" x2="${P.l}" y2="${H - P.b}" stroke="var(--baseline)" stroke-width="1"/>`;
+  svg.innerHTML = g;
+}
+drawBarChart();
+
+/* KPI qui vivent doucement */
+let visitors = 12847, intents = 1396;
+setInterval(() => {
+  visitors += Math.floor(Math.random() * 5) + 1;
+  if (Math.random() < 0.4) intents += 1;
+  $('#kpi-visitors').textContent = visitors.toLocaleString('fr-FR');
+  $('#kpi-intents').textContent = intents.toLocaleString('fr-FR');
+}, 2200);
+
+/* =====================================================
+   MODULE 1 — flux temps réel
+   ===================================================== */
+const firstNames = ['Camille', 'Julien', 'Sophie', 'Thomas', 'Emma', 'Lucas', 'Léa', 'Hugo', 'Chloé', 'Nathan', 'Manon', 'Louis', 'Inès', 'Gabriel', 'Jade', 'Arthur', 'Sarah', 'Raphaël', 'Zoé', 'Adam'];
+const lastNames = ['M.', 'D.', 'L.', 'B.', 'R.', 'P.', 'G.', 'F.', 'C.', 'V.'];
+const pages = [
+  'Fiche produit — Casque audio Pro X',
+  'Comparateur — Smartphones 5G',
+  'Panier — 2 articles',
+  'Fiche produit — Montre connectée S3',
+  'Page catégorie — Électronique',
+  'Fiche produit — Enceinte portable',
+  'Recherche — "ordinateur portable"',
+  'Page promotions — Soldes d\'été',
+  'Fiche produit — Tablette 11"',
+  'Avis clients — TV OLED 55"',
+];
+const avatarColors = ['#2a78d6', '#1baf7a', '#4a3aa7', '#e34948', '#eb6834', '#e87ba4'];
+
+function scoreColor(s) {
+  if (s >= 75) return css('--status-good');
+  if (s >= 50) return css('--series-1');
+  if (s >= 30) return css('--status-warning');
+  return css('--text-muted');
+}
+function scoreLabel(s) {
+  if (s >= 75) return 'Achat imminent';
+  if (s >= 50) return 'Intérêt fort';
+  if (s >= 30) return 'En exploration';
+  return 'Visite passive';
+}
+
+function makeVisitor() {
+  const name = firstNames[Math.floor(Math.random() * firstNames.length)] + ' ' + lastNames[Math.floor(Math.random() * lastNames.length)];
+  return {
+    name,
+    initials: name.split(' ').map(w => w[0]).join(''),
+    color: avatarColors[Math.floor(Math.random() * avatarColors.length)],
+    page: pages[Math.floor(Math.random() * pages.length)],
+    score: Math.floor(Math.random() * 96) + 4,
+    time: Math.floor(Math.random() * 9) + 1,
+  };
+}
+
+function renderVisitor(v, isNew) {
+  const el = document.createElement('div');
+  el.className = 'feed-item' + (isNew ? ' new' : '');
+  const c = scoreColor(v.score);
+  const circ = 2 * Math.PI * 20;
+  el.innerHTML = `
+    <div class="avatar" style="background:${v.color}">${v.initials}</div>
+    <div>
+      <div class="feed-name">${v.name} <span class="badge" style="background:transparent; border:1px solid var(--border); color:var(--text-secondary); margin-left:6px;">${scoreLabel(v.score)}</span></div>
+      <div class="feed-detail">${v.page} · ${v.time} min sur le site</div>
+    </div>
+    <div class="score-ring" title="Score d'intention d'achat : ${v.score}/100">
+      <svg width="52" height="52" viewBox="0 0 52 52">
+        <circle cx="26" cy="26" r="20" fill="none" stroke="var(--grid)" stroke-width="4"/>
+        <circle cx="26" cy="26" r="20" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"
+          stroke-dasharray="${(v.score / 100) * circ} ${circ}"/>
+      </svg>
+      <div class="score-txt">${v.score}</div>
+    </div>`;
+  return el;
+}
+
+const feed = $('#feed');
+for (let i = 0; i < 8; i++) feed.appendChild(renderVisitor(makeVisitor(), false));
+
+let sessions = 312, predicted = 28;
+function addVisitor() {
+  feed.insertBefore(renderVisitor(makeVisitor(), true), feed.firstChild);
+  while (feed.children.length > 14) feed.removeChild(feed.lastChild);
+  sessions += Math.floor(Math.random() * 7) - 2;
+  $('#kpi-sessions').textContent = sessions;
+  const scores = [...feed.querySelectorAll('.score-txt')].map(e => +e.textContent);
+  $('#kpi-avg-score').textContent = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+  if (Math.random() < 0.3) { predicted += 1; $('#kpi-predicted').textContent = predicted; }
+}
+setInterval(addVisitor, 3400);
+
+$('#btn-surge').addEventListener('click', () => {
+  toast('Pic d\'activité simulé — l\'IA score les nouveaux visiteurs');
+  let n = 0;
+  const burst = setInterval(() => { addVisitor(); if (++n >= 6) clearInterval(burst); }, 350);
+  sessions += 120;
+});
+
+/* =====================================================
+   MODULE 2 — table churn
+   ===================================================== */
+const churnClients = [
+  { name: 'Nexatech Solutions', seg: 'Grands Comptes', risk: 92, value: 48000, signals: ['Connexions −74 %', '3 tickets non résolus', 'Contrat J−21'] },
+  { name: 'Groupe Ardentis', seg: 'Grands Comptes', risk: 87, value: 36500, signals: ['Usage API −60 %', 'Sponsor parti', 'NPS : 3/10'] },
+  { name: 'Volterra Retail', seg: 'PME', risk: 81, value: 19800, signals: ['Factures en retard ×2', 'Support −80 %'] },
+  { name: 'Cabinet Mirabeau', seg: 'Premium', risk: 64, value: 12400, signals: ['Connexions −35 %', 'Fonctions clés inutilisées'] },
+  { name: 'Studio Lumen', seg: 'PME', risk: 58, value: 8900, signals: ['Baisse d\'usage mobile', 'Email ignorés ×4'] },
+  { name: 'Altiplano Foods', seg: 'Premium', risk: 41, value: 15200, signals: ['Renouvellement J−45'] },
+  { name: 'Boreal Logistics', seg: 'Standard', risk: 27, value: 5600, signals: ['Activité stable'] },
+];
+
+function riskBadge(r) {
+  if (r >= 80) return ['b-critical', 'Critique', 'var(--status-critical)'];
+  if (r >= 55) return ['b-serious', 'Élevé', 'var(--status-serious)'];
+  if (r >= 35) return ['b-warning', 'Modéré', 'var(--status-warning)'];
+  return ['b-good', 'Faible', 'var(--status-good)'];
+}
+const riskIcon = {
+  'b-critical': '⛔', 'b-serious': '⚠️', 'b-warning': '🔶', 'b-good': '✅'
+};
+
+const tbody = $('#churn-table tbody');
+churnClients.forEach(c => {
+  const [cls, lbl, color] = riskBadge(c.risk);
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>
+      <div style="font-weight:600">${c.name}</div>
+      <div style="font-size:12px; color:var(--text-muted)">${c.seg}</div>
+    </td>
+    <td>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="meter"><div style="width:${c.risk}%; background:${color};"></div></span>
+        <strong style="font-variant-numeric:tabular-nums; width:38px;">${c.risk} %</strong>
+        <span class="badge ${cls}">${riskIcon[cls]} ${lbl}</span>
+      </div>
+    </td>
+    <td>${c.signals.map(s => `<span class="chip">${s}</span>`).join('')}</td>
+    <td class="num" style="font-weight:600">${fmtEUR(c.value)}</td>
+    <td><button class="btn btn-sm btn-retain" data-name="${c.name}">Lancer la rétention</button></td>`;
+  tbody.appendChild(tr);
+});
+
+tbody.addEventListener('click', (e) => {
+  const btn = e.target.closest('.btn-retain');
+  if (!btn) return;
+  btn.textContent = 'Campagne lancée ✓';
+  btn.disabled = true;
+  btn.style.color = 'var(--delta-good)';
+  btn.style.borderColor = 'var(--delta-good)';
+  toast(`Campagne de rétention personnalisée lancée pour ${btn.dataset.name}`);
+});
+
+/* =====================================================
+   MODULE 3 — recommandations
+   ===================================================== */
+const recoClients = {
+  'Marie Fontaine': {
+    meta: 'Cliente Premium · 14 commandes · Panier moyen 142 €',
+    current: 142,
+    recos: [
+      { icon: '🎧', name: 'Casque audio Pro X', why: 'A acheté une enceinte portable — 68 % des clients similaires complètent avec un casque.', conf: 94, type: 'Cross-sell', price: 129 },
+      { icon: '⌚', name: 'Montre connectée S3', why: 'Consulte la catégorie 5× ce mois. Profil sportif détecté.', conf: 87, type: 'Cross-sell', price: 199 },
+      { icon: '🛡️', name: 'Garantie étendue 3 ans', why: 'Historique fidèle : forte propension aux services additionnels.', conf: 81, type: 'Up-sell', price: 49 },
+      { icon: '🔊', name: 'Enceinte Home Max', why: 'Version supérieure de son dernier achat.', conf: 66, type: 'Up-sell', price: 249 },
+    ]
+  },
+  'Karim Benali': {
+    meta: 'Client Standard · 5 commandes · Panier moyen 87 €',
+    current: 87,
+    recos: [
+      { icon: '💻', name: 'Support ordinateur ergonomique', why: 'A acheté un PC portable il y a 3 semaines — accessoire n°1 associé.', conf: 91, type: 'Cross-sell', price: 45 },
+      { icon: '🖱️', name: 'Souris sans fil MX', why: 'Consulté 3× sans achat. Une relance ciblée convertit à 40 %.', conf: 84, type: 'Cross-sell', price: 79 },
+      { icon: '🎒', name: 'Sacoche PC 15"', why: 'Complément naturel — souvent acheté au 2ᵉ mois.', conf: 72, type: 'Cross-sell', price: 59 },
+      { icon: '⭐', name: 'Abonnement Premium', why: 'Fréquence d\'achat en hausse : profil éligible à la fidélisation.', conf: 61, type: 'Up-sell', price: 9 },
+    ]
+  },
+  'Lucie Moreau': {
+    meta: 'Cliente Premium · 22 commandes · Panier moyen 210 €',
+    current: 210,
+    recos: [
+      { icon: '📺', name: 'TV OLED 55"', why: 'A lu les avis 4× cette semaine. Intention forte détectée.', conf: 96, type: 'Up-sell', price: 1190 },
+      { icon: '🔌', name: 'Barre de son Cinema+', why: '82 % des acheteurs de TV OLED la prennent sous 30 jours.', conf: 89, type: 'Cross-sell', price: 349 },
+      { icon: '🛡️', name: 'Installation à domicile', why: 'Segment Premium : taux d\'adhésion aux services de 74 %.', conf: 77, type: 'Up-sell', price: 89 },
+      { icon: '🎮', name: 'Console de jeu nouvelle gén.', why: 'Foyer avec enfants (profil déclaré) + TV grand format.', conf: 58, type: 'Cross-sell', price: 499 },
+    ]
+  },
+};
+
+const select = $('#client-select');
+Object.keys(recoClients).forEach(name => {
+  const o = document.createElement('option');
+  o.value = o.textContent = name;
+  select.appendChild(o);
+});
+
+function confColor(c) {
+  if (c >= 85) return 'var(--status-good)';
+  if (c >= 70) return 'var(--series-1)';
+  return 'var(--status-warning)';
+}
+
+function showClient(name, animate) {
+  const c = recoClients[name];
+  $('#client-meta').textContent = c.meta;
+  const grid = $('#reco-grid'), loading = $('#reco-loading');
+  const render = () => {
+    loading.style.display = 'none';
+    grid.innerHTML = c.recos.map(r => `
+      <div class="reco-card">
+        <div class="reco-icon">${r.icon}</div>
+        <div class="reco-name">${r.name} <span style="color:var(--text-muted); font-weight:400;">· ${r.price} €</span></div>
+        <span class="chip" style="margin-bottom:8px;">${r.type}</span>
+        <div class="reco-why">${r.why}</div>
+        <div class="reco-conf">
+          <span class="meter" style="width:70px;"><div style="width:${r.conf}%; background:${confColor(r.conf)};"></div></span>
+          <strong style="font-variant-numeric:tabular-nums">${r.conf} %</strong> de conversion
+        </div>
+      </div>`).join('');
+    const uplift = Math.round(c.recos.slice(0, 3).reduce((a, r) => a + r.price * r.conf / 100, 0) * 0.28);
+    const proj = c.current + uplift;
+    $('#impact-current').textContent = fmtEUR(c.current);
+    $('#impact-projected').textContent = fmtEUR(proj);
+    $('#impact-delta').textContent = `▲ +${Math.round((proj / c.current - 1) * 100)} %`;
+  };
+  if (animate) {
+    grid.innerHTML = '';
+    loading.style.display = 'flex';
+    setTimeout(render, 900);
+  } else render();
+}
+
+select.addEventListener('change', () => showClient(select.value, true));
+showClient(select.value, false);
+
+$('#btn-campaign').addEventListener('click', () => {
+  toast(`Campagne personnalisée envoyée à ${select.value} — suivi activé`);
+});
+
+/* =====================================================
+   LABO IA — modèle RÉEL (régression logistique, vanilla JS)
+   Dataset : IBM Telco Customer Churn (public, 7 043 clients)
+   ===================================================== */
+(function () {
+  if (typeof CHURN_ROWS === 'undefined') {
+    $('#lab-ds-info').textContent = '⚠ churn-data.js introuvable — gardez-le à côté de index.html';
+    return;
+  }
+
+  const FEAT_NAMES = [
+    'Ancienneté (mois)', 'Facture mensuelle', 'Total facturé',
+    'Engagement 1 an', 'Engagement 2 ans',
+    'Internet fibre', 'Pas d\'internet',
+    'Sécurité en ligne', 'Support technique',
+    'Paiement chèque postal', 'Paiement virement auto', 'Paiement CB auto',
+    'Facture dématérialisée', 'Senior', 'En couple', 'Personnes à charge',
+  ];
+  const NF = FEAT_NAMES.length;
+  const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+
+  function rawFeatures(r) {
+    return [
+      r[0], r[1], r[2],
+      r[3] === 1 ? 1 : 0, r[3] === 2 ? 1 : 0,
+      r[4] === 1 ? 1 : 0, r[4] === 2 ? 1 : 0,
+      r[5], r[6],
+      r[7] === 1 ? 1 : 0, r[7] === 2 ? 1 : 0, r[7] === 3 ? 1 : 0,
+      r[8], r[9], r[10], r[11],
+    ];
+  }
+
+  /* Split train/test reproductible (RNG à graine fixe) */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(42);
+  const order = CHURN_ROWS.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const nTest = Math.floor(CHURN_ROWS.length * 0.2);
+  const testIdx = order.slice(0, nTest), trainIdx = order.slice(nTest);
+
+  /* Standardisation des 3 variables numériques (stats du train uniquement) */
+  const mu = [0, 0, 0], sd = [1, 1, 1];
+  for (let k = 0; k < 3; k++) {
+    let s = 0;
+    trainIdx.forEach(i => s += CHURN_ROWS[i][k]);
+    mu[k] = s / trainIdx.length;
+    let v = 0;
+    trainIdx.forEach(i => v += (CHURN_ROWS[i][k] - mu[k]) ** 2);
+    sd[k] = Math.sqrt(v / trainIdx.length) || 1;
+  }
+  function features(r) {
+    const f = rawFeatures(r);
+    for (let k = 0; k < 3; k++) f[k] = (f[k] - mu[k]) / sd[k];
+    return f;
+  }
+  const X_train = trainIdx.map(i => features(CHURN_ROWS[i]));
+  const y_train = trainIdx.map(i => CHURN_ROWS[i][12]);
+  const X_test = testIdx.map(i => features(CHURN_ROWS[i]));
+  const y_test = testIdx.map(i => CHURN_ROWS[i][12]);
+
+  const LAB = { w: new Array(NF).fill(0), b: 0, trained: false, testProbs: null, losses: [] };
+  const EPOCHS = 220, LR = 0.4;
+
+  function epochPass() {
+    const n = X_train.length;
+    const gw = new Array(NF).fill(0);
+    let gb = 0, loss = 0;
+    for (let i = 0; i < n; i++) {
+      const x = X_train[i];
+      let z = LAB.b;
+      for (let k = 0; k < NF; k++) z += LAB.w[k] * x[k];
+      const p = sigmoid(z), e = p - y_train[i];
+      loss += y_train[i] ? -Math.log(p + 1e-9) : -Math.log(1 - p + 1e-9);
+      for (let k = 0; k < NF; k++) gw[k] += e * x[k];
+      gb += e;
+    }
+    for (let k = 0; k < NF; k++) LAB.w[k] -= LR * gw[k] / n;
+    LAB.b -= LR * gb / n;
+    return loss / n;
+  }
+
+  function drawLossChart() {
+    const svg = $('#loss-chart');
+    const W = 620, H = 190, P = { t: 12, r: 14, b: 24, l: 44 };
+    const iw = W - P.l - P.r, ih = H - P.t - P.b;
+    const L = LAB.losses;
+    if (!L.length) { svg.innerHTML = ''; return; }
+    const maxL = Math.max(...L), minL = Math.min(...L) * 0.98;
+    const x = (i) => P.l + (i / (EPOCHS - 1)) * iw;
+    const y = (v) => P.t + ih - ((v - minL) / (maxL - minL || 1)) * ih;
+    let g = '';
+    [minL, (minL + maxL) / 2, maxL].forEach(v => {
+      g += `<line x1="${P.l}" y1="${y(v)}" x2="${W - P.r}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>`;
+      g += `<text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="10.5" fill="var(--text-muted)" style="font-variant-numeric:tabular-nums">${v.toFixed(2)}</text>`;
+    });
+    g += `<text x="${P.l}" y="${H - 6}" font-size="10.5" fill="var(--text-muted)">itération 0</text>`;
+    g += `<text x="${W - P.r}" y="${H - 6}" text-anchor="end" font-size="10.5" fill="var(--text-muted)">${L.length}</text>`;
+    g += `<polyline points="${L.map((v, i) => `${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const last = L[L.length - 1];
+    g += `<circle cx="${x(L.length - 1)}" cy="${y(last)}" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`;
+    svg.innerHTML = g;
+  }
+
+  function aucScore(probs, ys) {
+    const idx = probs.map((p, i) => i).sort((a, b) => probs[a] - probs[b]);
+    let rank = 1, sumPos = 0, nPos = 0;
+    idx.forEach(i => { if (ys[i] === 1) { sumPos += rank; nPos++; } rank++; });
+    const nNeg = ys.length - nPos;
+    return (sumPos - nPos * (nPos + 1) / 2) / (nPos * nNeg);
+  }
+
+  function updateMetrics(thr) {
+    let TP = 0, FP = 0, FN = 0, TN = 0;
+    LAB.testProbs.forEach((p, i) => {
+      const pred = p >= thr ? 1 : 0;
+      if (pred && y_test[i]) TP++;
+      else if (pred && !y_test[i]) FP++;
+      else if (!pred && y_test[i]) FN++;
+      else TN++;
+    });
+    const pct = (v) => (100 * v).toFixed(1).replace('.', ',') + ' %';
+    $('#m-acc').textContent = pct((TP + TN) / y_test.length);
+    $('#m-rec').textContent = pct(TP / (TP + FN));
+    const fpr = FP / (FP + TN);
+    $('#m-fpr').textContent = pct(fpr);
+    $('#m-fpr-cdc').innerHTML = fpr < 0.15
+      ? '<span class="up">✓ sous les 15 % exigés par le CDC</span>'
+      : '<span class="down">✗ au-dessus des 15 % du CDC</span>';
+    const cm = [
+      { n: TP, l: 'Vrais positifs — churns bien détectés', good: true },
+      { n: FP, l: 'Faux positifs — alertes à tort', good: false },
+      { n: FN, l: 'Faux négatifs — churns manqués', good: false },
+      { n: TN, l: 'Vrais négatifs — fidèles confirmés', good: true },
+    ];
+    $('#cm-grid').innerHTML = cm.map(c => `
+      <div class="cm-cell" style="background:${c.good ? 'rgba(12,163,12,0.07)' : 'rgba(208,59,59,0.07)'}">
+        <div class="cm-n" style="color:${c.good ? 'var(--delta-good)' : 'var(--status-critical)'}">${c.n}</div>
+        <div class="cm-l">${c.l}</div>
+      </div>`).join('');
+  }
+
+  function drawCoefChart() {
+    const svg = $('#coef-chart');
+    svg.style.display = 'block';
+    $('#coef-locked').style.display = 'none';
+    const pairs = FEAT_NAMES.map((name, i) => ({ name, w: LAB.w[i] }))
+      .sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 9);
+    const W = 620, H = 300, P = { t: 10, r: 60, b: 10, l: 190 };
+    const iw = W - P.l - P.r;
+    const maxW = Math.max(...pairs.map(p => Math.abs(p.w)));
+    const cx = P.l + iw / 2;
+    const bh = 18, gap = (H - P.t - P.b - pairs.length * bh) / pairs.length;
+    let g = `<line x1="${cx}" y1="${P.t}" x2="${cx}" y2="${H - P.b}" stroke="var(--baseline)" stroke-width="1"/>`;
+    pairs.forEach((p, i) => {
+      const yy = P.t + gap / 2 + i * (bh + gap);
+      const w = (Math.abs(p.w) / maxW) * (iw / 2 - 8);
+      const pos = p.w >= 0;
+      const color = pos ? 'var(--status-critical)' : 'var(--series-1)';
+      const bx = pos ? cx : cx - w;
+      g += `<text x="${P.l - 8}" y="${yy + bh / 2 + 4}" text-anchor="end" font-size="12" fill="var(--text-secondary)">${p.name}</text>`;
+      g += `<rect x="${bx}" y="${yy}" width="${Math.max(w, 2)}" height="${bh}" rx="4" fill="${color}"/>`;
+      /* valeur du côté opposé à la barre : jamais de collision avec les libellés */
+      g += `<text x="${pos ? cx - 6 : cx + 6}" y="${yy + bh / 2 + 4}" text-anchor="${pos ? 'end' : 'start'}" font-size="11.5" font-weight="600" fill="var(--text-primary)" style="font-variant-numeric:tabular-nums">${(p.w >= 0 ? '+' : '') + p.w.toFixed(2)}</text>`;
+    });
+    svg.innerHTML = g;
+  }
+
+  /* ----- Entraînement animé ----- */
+  let training = false;
+  $('#btn-train').addEventListener('click', () => {
+    if (training) return;
+    training = true;
+    LAB.w.fill(0); LAB.b = 0; LAB.losses = [];
+    const t0 = performance.now();
+    const btn = $('#btn-train');
+    btn.textContent = '⏳ Entraînement en cours…';
+    let epoch = 0;
+    (function step() {
+      for (let k = 0; k < 6 && epoch < EPOCHS; k++, epoch++) LAB.losses.push(epochPass());
+      $('#train-status').textContent = `itération ${epoch}/${EPOCHS} — erreur ${LAB.losses[LAB.losses.length - 1].toFixed(3)}`;
+      drawLossChart();
+      if (epoch < EPOCHS) { setTimeout(step, 0); return; }
+      /* terminé : évaluation sur le jeu de test */
+      LAB.testProbs = X_test.map(x => {
+        let z = LAB.b;
+        for (let k2 = 0; k2 < NF; k2++) z += LAB.w[k2] * x[k2];
+        return sigmoid(z);
+      });
+      LAB.trained = true;
+      training = false;
+      const dt = ((performance.now() - t0) / 1000).toFixed(1);
+      btn.textContent = '↻ Réentraîner le modèle';
+      $('#train-status').textContent = `✓ ${X_train.length.toLocaleString('fr-FR')} clients appris en ${dt} s`;
+      $('#metrics-locked').style.display = 'none';
+      $('#metrics-panel').style.display = 'block';
+      $('#m-auc').textContent = aucScore(LAB.testProbs, y_test).toFixed(2).replace('.', ',');
+      updateMetrics(parseFloat($('#thr').value));
+      drawCoefChart();
+      $('#scorer-locked').style.display = 'none';
+      $('#scorer-panel').style.display = 'block';
+      scoreClient();
+      toast('Modèle entraîné sur 7 043 clients réels — performances mesurées sur le jeu de test');
+    })();
+  });
+
+  $('#thr').addEventListener('input', () => {
+    $('#thr-val').textContent = parseFloat($('#thr').value).toFixed(2).replace('.', ',');
+    if (LAB.trained) updateMetrics(parseFloat($('#thr').value));
+  });
+
+  /* ----- Scoring interactif ----- */
+  function scoreClient() {
+    if (!LAB.trained) return;
+    const tenure = +$('#f-tenure').value, monthly = +$('#f-monthly').value;
+    $('#v-tenure').textContent = tenure;
+    $('#v-monthly').textContent = monthly;
+    const row = [
+      tenure, monthly, Math.round(tenure * monthly),
+      +$('#f-contract').value, +$('#f-internet').value,
+      $('#f-sec').checked ? 1 : 0, $('#f-sup').checked ? 1 : 0,
+      +$('#f-pay').value, 1, 0, 0, 0, 0,
+    ];
+    const x = features(row);
+    let z = LAB.b;
+    for (let k = 0; k < NF; k++) z += LAB.w[k] * x[k];
+    const p = sigmoid(z), pc = Math.round(p * 100);
+    const [cls, lbl, color] = riskBadge(pc);
+    $('#score-val').textContent = pc + ' %';
+    $('#score-val').style.color = color;
+    $('#score-bar').style.width = pc + '%';
+    $('#score-bar').style.background = color;
+    $('#score-badge').innerHTML = `<span class="badge ${cls}">${riskIcon[cls]} Risque ${lbl.toLowerCase()}</span>`;
+  }
+  ['f-tenure', 'f-monthly', 'f-contract', 'f-internet', 'f-pay', 'f-sec', 'f-sup']
+    .forEach(id => $('#' + id).addEventListener('input', scoreClient));
+
+  $('#preset-risky').addEventListener('click', () => {
+    $('#f-tenure').value = 3; $('#f-monthly').value = 95;
+    $('#f-contract').value = '0'; $('#f-internet').value = '1'; $('#f-pay').value = '0';
+    $('#f-sec').checked = false; $('#f-sup').checked = false;
+    scoreClient();
+  });
+  $('#preset-loyal').addEventListener('click', () => {
+    $('#f-tenure').value = 64; $('#f-monthly').value = 60;
+    $('#f-contract').value = '2'; $('#f-internet').value = '0'; $('#f-pay').value = '3';
+    $('#f-sec').checked = true; $('#f-sup').checked = true;
+    scoreClient();
+  });
+})();
+</script>
+</body>
+</html>
